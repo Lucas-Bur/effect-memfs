@@ -11,6 +11,20 @@ const TestLayer = layer({
   "/sub/deep/d.txt": "d",
 })
 
+it.effect("readDirectoryEntries returns names and types without following symlinks", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.symlink("/missing", "/sub/link")
+    const entries = yield* fs.readDirectoryEntries("/sub")
+    expect([...entries].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: "c.txt", type: "File" },
+      { name: "deep", type: "Directory" },
+      { name: "link", type: "SymbolicLink" },
+    ])
+    yield* expectError(fs.readDirectoryEntries("/missing"), "NotFound")
+  }).pipe(Effect.provide(TestLayer)),
+)
+
 it.effect("lists root directory entries", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem

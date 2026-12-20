@@ -7,12 +7,12 @@ import { makeInfo } from "./stat.js"
 export const makeFile = (vol: Volume) => {
   class FileImpl implements FileSystem.File {
     readonly [FileSystem.FileTypeId]: typeof FileSystem.FileTypeId = FileSystem.FileTypeId
-    readonly fd: FileSystem.File.Descriptor
+    readonly fd: number
     private readonly append: boolean
     private readonly path: string
     private position: bigint = 0n
 
-    constructor(fd: FileSystem.File.Descriptor, append: boolean, path: string) {
+    constructor(fd: number, append: boolean, path: string) {
       this[FileSystem.FileTypeId] = FileSystem.FileTypeId
       this.fd = fd
       this.append = append
@@ -21,97 +21,88 @@ export const makeFile = (vol: Volume) => {
 
     get stat() {
       return Effect.map(
-        fromSync(() => vol.fstatSync(Number(this.fd)), "fstat", this.path),
+        fromSync(() => vol.fstatSync(this.fd, { bigint: true }), "fstat", this.path),
         makeInfo,
       )
     }
 
     get sync() {
-      return fromSync(() => vol.fsyncSync(Number(this.fd)), "fsync", this.path)
+      return fromSync(() => vol.fsyncSync(this.fd), "fsync", this.path)
     }
 
-    seek(offset: FileSystem.SizeInput, from: FileSystem.SeekMode) {
-      const offsetSize = FileSystem.Size(offset)
-      return Effect.sync(() => {
-        if (from === "start") {
-          this.position = offsetSize
-        } else if (from === "current") {
-          this.position = this.position + offsetSize
+    seek(offset: bigint, from: FileSystem.SeekMode) {
+      return Effect.suspend(() => {
+        const position = from === "start" ? offset : this.position + offset
+        if (position < 0n) {
+          return Effect.fail(
+            PlatformError.badArgument({
+              module: "FileSystem",
+              method: "seek",
+              description: "Cannot seek before the start of the file",
+            }),
+          )
         }
-        return this.position
+        this.position = position
+        return Effect.succeed(position)
       })
     }
 
-    read(buffer: Uint8Array) {
+    private readInto(buffer: Uint8Array, method: "read" | "readAlloc", explicit?: bigint) {
       return Effect.suspend(() => {
-        const position = this.position
+        const position = explicit ?? this.position
+        if (position < 0n) {
+          return Effect.fail(
+            PlatformError.badArgument({
+              module: "FileSystem",
+              method,
+              description: "Read position must be non-negative",
+            }),
+          )
+        }
         return Effect.map(
           fromSync(
-            () => {
-              const bytesRead = vol.readSync(
-                Number(this.fd),
-                buffer,
-                0,
-                buffer.length,
-                Number(position),
-              )
-              return FileSystem.Size(bytesRead)
-            },
-            "read",
+            () => vol.readSync(this.fd, buffer, 0, buffer.length, Number(position)),
+            method,
             this.path,
           ),
           (bytesRead) => {
-            const sizeRead = FileSystem.Size(bytesRead)
-            this.position = position + sizeRead
-            return sizeRead
-          },
-        )
-      })
-    }
-
-    readAlloc(size: FileSystem.SizeInput) {
-      const sizeNumber = Number(size)
-      return Effect.suspend(() => {
-        const buffer = new Uint8Array(sizeNumber)
-        const position = this.position
-        return Effect.map(
-          fromSync(
-            () => {
-              const bytesRead = vol.readSync(
-                Number(this.fd),
-                buffer,
-                0,
-                sizeNumber,
-                Number(position),
-              )
+            if (explicit === undefined) {
               this.position = position + BigInt(bytesRead)
-              return bytesRead
-            },
-            "readAlloc",
-            this.path,
-          ),
-          (bytesRead): Option.Option<Uint8Array> => {
-            if (bytesRead === 0) {
-              return Option.none()
             }
-            if (bytesRead === sizeNumber) {
-              return Option.some(buffer)
-            }
-            const dst = new Uint8Array(bytesRead)
-            dst.set(buffer.subarray(0, bytesRead))
-            return Option.some(dst)
+            return bytesRead
           },
         )
       })
     }
 
-    truncate(length?: FileSystem.SizeInput) {
-      return Effect.map(
-        fromSync(
-          () => vol.ftruncateSync(Number(this.fd), length ? Number(length) : undefined),
-          "ftruncate",
-          this.path,
+    read(buffer: Uint8Array, options?: FileSystem.File.ReadOptions) {
+      return this.readInto(buffer, "read", options?.position)
+    }
+
+    readAlloc(size: number, options?: FileSystem.File.ReadOptions) {
+      return fromSync(
+        () => {
+          if (!Number.isInteger(size) || size < 0) {
+            throw new RangeError("size must be a non-negative integer")
+          }
+          return new Uint8Array(size)
+        },
+        "readAlloc",
+        this.path,
+      ).pipe(
+        Effect.flatMap((buffer) =>
+          Effect.map(this.readInto(buffer, "readAlloc", options?.position), (bytesRead) =>
+            bytesRead === 0
+              ? Option.none()
+              : Option.some(bytesRead === size ? buffer : buffer.slice(0, bytesRead)),
+          ),
         ),
+      )
+    }
+
+    truncate(length?: number) {
+      return Effect.map(
+        fromSync(() => vol.ftruncateSync(this.fd, length), "ftruncate", this.path),
         () => {
           if (!this.append) {
             const len = BigInt(length ?? 0)
@@ -129,27 +120,17 @@ export const makeFile = (vol: Volume) => {
         return Effect.map(
           fromSync(
             () => {
-              const writePos = this.append
-                ? Number(vol.fstatSync(Number(this.fd)).size)
-                : Number(position)
-              const bytesWritten = vol.writeSync(
-                Number(this.fd),
-                buffer,
-                0,
-                buffer.length,
-                writePos,
-              )
-              return FileSystem.Size(bytesWritten)
+              const writePos = this.append ? vol.fstatSync(this.fd).size : Number(position)
+              return vol.writeSync(this.fd, buffer, 0, buffer.length, writePos)
             },
             "write",
             this.path,
           ),
           (bytesWritten) => {
-            const sizeWritten = FileSystem.Size(bytesWritten)
             if (!this.append) {
-              this.position = position + sizeWritten
+              this.position = position + BigInt(bytesWritten)
             }
-            return sizeWritten
+            return bytesWritten
           },
         )
       })
@@ -165,24 +146,14 @@ export const makeFile = (vol: Volume) => {
         return Effect.flatMap(
           fromSync(
             () => {
-              const writePos = this.append
-                ? Number(vol.fstatSync(Number(this.fd)).size)
-                : Number(position)
-              const bytesWritten = vol.writeSync(
-                Number(this.fd),
-                buffer,
-                0,
-                buffer.length,
-                writePos,
-              )
-              return FileSystem.Size(bytesWritten)
+              const writePos = this.append ? vol.fstatSync(this.fd).size : Number(position)
+              return vol.writeSync(this.fd, buffer, 0, buffer.length, writePos)
             },
             "writeAll",
             this.path,
           ),
           (bytesWritten) => {
-            const n = Number(bytesWritten)
-            if (n === 0) {
+            if (bytesWritten === 0) {
               return Effect.fail(
                 PlatformError.systemError({
                   module: "FileSystem",
@@ -194,15 +165,17 @@ export const makeFile = (vol: Volume) => {
               )
             }
             if (!this.append) {
-              this.position = position + bytesWritten
+              this.position = position + BigInt(bytesWritten)
             }
-            return n < buffer.length ? this.writeAllChunk(buffer.subarray(n)) : Effect.void
+            return bytesWritten < buffer.length
+              ? this.writeAllChunk(buffer.subarray(bytesWritten))
+              : Effect.void
           },
         )
       })
     }
   }
 
-  return (fd: FileSystem.File.Descriptor, append: boolean, path: string): FileSystem.File =>
+  return (fd: number, append: boolean, path: string): FileSystem.File =>
     new FileImpl(fd, append, path)
 }

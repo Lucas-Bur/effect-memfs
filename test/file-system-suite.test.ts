@@ -157,7 +157,7 @@ const fileSystemSuite = (layer: Layer.Layer<FileSystem.FileSystem>, name: string
         const tmp = yield* fs.makeTempDirectoryScoped()
         yield* fs.writeFileString(`${tmp}/sized.txt`, "12345")
         const info = yield* fs.stat(`${tmp}/sized.txt`)
-        expect(info.size).toBe(FileSystem.Size(5))
+        expect(info.size).toBe(5n)
       }).pipe(Effect.provide(layer)),
     )
 

@@ -18,13 +18,13 @@ import { makeDirectory } from "./operations/make-directory.js"
 import { makeTempDirectory, makeTempDirectoryScoped } from "./operations/make-temp-directory.js"
 import { makeTempFile, makeTempFileScoped } from "./operations/make-temp-file.js"
 import { open } from "./operations/open.js"
-import { readDirectory } from "./operations/read-directory.js"
+import { readDirectory, readDirectoryEntries } from "./operations/read-directory.js"
 import { readFile } from "./operations/read-file.js"
 import { readLink } from "./operations/read-link.js"
 import { realPath } from "./operations/real-path.js"
 import { remove } from "./operations/remove.js"
 import { rename } from "./operations/rename.js"
-import { stat } from "./operations/stat.js"
+import { lstat, stat } from "./operations/stat.js"
 import { symlink } from "./operations/symlink.js"
 import { truncate } from "./operations/truncate.js"
 import { utimes } from "./operations/utimes.js"
@@ -50,6 +50,7 @@ const makeFileSystem = (vol: Volume, cwd = "/"): FileSystem.FileSystem => {
     copy: copy(vol, resolvePath),
     copyFile: copyFile(vol, resolvePath),
     link: link(vol, resolvePath),
+    lstat: lstat(vol, resolvePath),
     makeDirectory: makeDirectory(vol, resolvePath),
     makeTempDirectory: makeTempDirectory(vol, resolvePath),
     makeTempDirectoryScoped: makeTempDirectoryScoped(vol, resolvePath),
@@ -57,6 +58,7 @@ const makeFileSystem = (vol: Volume, cwd = "/"): FileSystem.FileSystem => {
     makeTempFileScoped: makeTempFileScoped(vol, resolvePath),
     open: open(vol, resolvePath),
     readDirectory: readDirectory(vol, resolvePath),
+    readDirectoryEntries: readDirectoryEntries(vol, resolvePath),
     readFile: readFile(vol, resolvePath),
     readLink: readLink(vol, resolvePath),
     realPath: realPath(vol, resolvePath),

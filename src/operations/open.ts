@@ -1,4 +1,4 @@
-import { Effect, FileSystem } from "effect"
+import { Effect, type FileSystem } from "effect"
 import { pipe } from "effect/Function"
 import type { Volume } from "memfs"
 
@@ -20,13 +20,7 @@ export const openFactory =
           ),
           (rawFd) => Effect.orDie(fromSync(() => vol.closeSync(rawFd), method, path)),
         ),
-        Effect.map((rawFd) =>
-          createFile(
-            FileSystem.FileDescriptor(rawFd),
-            options?.flag?.startsWith("a") ?? false,
-            path,
-          ),
-        ),
+        Effect.map((rawFd) => createFile(rawFd, options?.flag?.startsWith("a") ?? false, path)),
       )
   }
 

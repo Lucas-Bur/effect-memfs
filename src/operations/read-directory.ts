@@ -1,8 +1,9 @@
-import type { FileSystem } from "effect"
-import type { Volume } from "memfs"
+import { Effect, type FileSystem } from "effect"
+import type { fs, Volume } from "memfs"
 
 import { fromPromise } from "../helpers/promise.js"
 import type { ResolvePath } from "../helpers/volume.js"
+import { fileType } from "./stat.js"
 
 // Match the shape of `node:fs/promises.readdir(path, { recursive: true })`:
 // paths are returned relative to the input, separated by forward slashes, and
@@ -24,4 +25,24 @@ export const readDirectory =
       },
       "readDirectory",
       path,
+    )
+
+export const readDirectoryEntries =
+  (vol: Volume, resolvePath: ResolvePath): FileSystem.FileSystem["readDirectoryEntries"] =>
+  (path) =>
+    fromPromise(
+      () =>
+        vol.promises.readdir(resolvePath(path), {
+          withFileTypes: true,
+          encoding: "utf8",
+        }) as Promise<InstanceType<typeof fs.Dirent>[]>,
+      "readDirectoryEntries",
+      path,
+    ).pipe(
+      Effect.map((entries) =>
+        entries.map((entry) => ({
+          name: entry.name.toString(),
+          type: fileType(entry),
+        })),
+      ),
     )

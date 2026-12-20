@@ -93,7 +93,7 @@ const populate = (
     if (Option.isSome(linkOpt)) {
       yield* fromSync(() => vol.symlinkSync(linkOpt.value, dst), "symlink", dst)
       // Apply the link's own metadata via l* variants so we never follow.
-      const stat = yield* Effect.option(fs.stat(src))
+      const stat = yield* Effect.option(fs.lstat(src))
       if (Option.isSome(stat)) {
         copyMode(vol, dst, stat.value, true)
         copyOwner(vol, dst, stat.value, true)
