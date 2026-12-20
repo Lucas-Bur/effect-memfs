@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/Lucas-Bur/effect-memfs/compare/effect-memfs-v1.2.1...effect-memfs-v2.0.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* Effect 4.2.1 or later within v4 is required. File handles and stat metadata follow the stable Effect FileSystem API.
+
+### Features
+
+* migrate to stable Effect 4.2.1 ([#9](https://github.com/Lucas-Bur/effect-memfs/issues/9)) ([666d055](https://github.com/Lucas-Bur/effect-memfs/commit/666d05526f0617db998ec5df5730578e07e4fdc7))
+
 ## [1.2.1](https://github.com/Lucas-Bur/effect-memfs/compare/effect-memfs-v1.2.0...effect-memfs-v1.2.1) (2026-07-15)
 
 
