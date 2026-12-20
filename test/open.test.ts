@@ -16,7 +16,7 @@ it.effect("opens a file for reading", () =>
     const fh = yield* fs.open("/file.txt")
     const buf = new Uint8Array(5)
     const bytes = yield* fh.read(buf)
-    expect(bytes).toBe(FileSystem.Size(5))
+    expect(bytes).toBe(5)
     expect(new TextDecoder().decode(buf)).toBe("Hello")
   }).pipe(Effect.provide(TestLayer)),
 )
@@ -27,7 +27,7 @@ it.effect("reads entire file through handle", () =>
     const fh = yield* fs.open("/file.txt")
     const buf = new Uint8Array(100)
     const bytes = yield* fh.read(buf)
-    expect(bytes).toBe(FileSystem.Size(13))
+    expect(bytes).toBe(13)
     expect(new TextDecoder().decode(buf.subarray(0, 13))).toBe("Hello, World!")
   }).pipe(Effect.provide(TestLayer)),
 )
@@ -47,11 +47,29 @@ it.effect("readAlloc returns chunks", () =>
   }).pipe(Effect.provide(TestLayer)),
 )
 
+it.effect("positioned reads leave the cursor in place", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const fh = yield* fs.open("/file.txt")
+    yield* fh.seek(2n, "start")
+    const buffer = new Uint8Array(5)
+    const decoder = new TextDecoder()
+    expect(yield* fh.read(buffer, { position: 7n })).toBe(5)
+    expect(decoder.decode(buffer)).toBe("World")
+    const chunk = yield* fh.readAlloc(2, { position: 0n })
+    expect(Option.map(chunk, (value) => decoder.decode(value))).toStrictEqual(Option.some("He"))
+    expect(yield* fh.readAlloc(1, { position: 100n })).toStrictEqual(Option.none())
+    yield* expectError(fh.read(buffer, { position: -1n }), "BadArgument")
+    yield* expectError(fh.seek(-3n, "current"), "BadArgument")
+    expect(yield* fh.seek(0n, "current")).toBe(2n)
+  }).pipe(Effect.provide(TestLayer)),
+)
+
 it.effect("readAlloc at end returns None", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const fh = yield* fs.open("/file.txt")
-    yield* fh.seek(FileSystem.Size(13), "start")
+    yield* fh.seek(13n, "start")
     const chunk = yield* fh.readAlloc(5)
     expect(chunk._tag).toBe("None")
   }).pipe(Effect.provide(TestLayer)),
@@ -82,7 +100,7 @@ it.effect("seek positions correctly", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const fh = yield* fs.open("/file.txt")
-    yield* fh.seek(FileSystem.Size(7), "start")
+    yield* fh.seek(7n, "start")
     const buf = new Uint8Array(5)
     yield* fh.read(buf)
     expect(new TextDecoder().decode(buf)).toBe("World")
@@ -95,7 +113,7 @@ it.effect("stat through file handle", () =>
     const fh = yield* fs.open("/file.txt")
     const info = yield* fh.stat
     expect(info.type).toBe("File")
-    expect(info.size).toBe(FileSystem.Size(13))
+    expect(info.size).toBe(13n)
   }).pipe(Effect.provide(TestLayer)),
 )
 
@@ -127,12 +145,12 @@ it.effect("tracks cursor position when writing with seek and overwrite", () =>
     let text = yield* fs.readFileString("/write-seek.txt")
     expect(text).toBe("lorem ipsum dolor sit amet")
 
-    yield* fh.seek(FileSystem.Size(-4), "current")
+    yield* fh.seek(-4n, "current")
     yield* fh.write(new TextEncoder().encode("hello world"))
     text = yield* fs.readFileString("/write-seek.txt")
     expect(text).toBe("lorem ipsum dolor sit hello world")
 
-    yield* fh.seek(FileSystem.Size(6), "start")
+    yield* fh.seek(6n, "start")
     yield* fh.write(new TextEncoder().encode("blabl"))
     text = yield* fs.readFileString("/write-seek.txt")
     expect(text).toBe("lorem blabl dolor sit hello world")
@@ -145,7 +163,7 @@ it.effect("maintains read cursor in append mode (a+)", () =>
     const fh = yield* fs.open("/append-read.txt", { flag: "a+" })
 
     yield* fh.write(new TextEncoder().encode("foo"))
-    yield* fh.seek(FileSystem.Size(0), "start")
+    yield* fh.seek(0n, "start")
 
     yield* fh.write(new TextEncoder().encode("bar"))
     let text = yield* fs.readFileString("/append-read.txt")
@@ -173,10 +191,10 @@ it.effect("clamps cursor when truncating below it", () =>
     const fh = yield* fs.open("/trunc-clamp.txt", { flag: "w+" })
 
     yield* fh.write(new TextEncoder().encode("lorem ipsum dolor sit amet"))
-    yield* fh.truncate(FileSystem.Size(11))
+    yield* fh.truncate(11)
 
-    const cursor = yield* fh.seek(FileSystem.Size(0), "current")
-    expect(cursor).toBe(FileSystem.Size(11))
+    const cursor = yield* fh.seek(0n, "current")
+    expect(cursor).toBe(11n)
   }).pipe(Effect.provide(TestLayerEmpty)),
 )
 
@@ -186,10 +204,10 @@ it.effect("keeps cursor when truncating above it", () =>
     const fh = yield* fs.open("/trunc-keep.txt", { flag: "w+" })
 
     yield* fh.write(new TextEncoder().encode("lorem ipsum dolor sit amet"))
-    yield* fh.seek(FileSystem.Size(6), "start")
-    yield* fh.truncate(FileSystem.Size(11))
+    yield* fh.seek(6n, "start")
+    yield* fh.truncate(11)
 
-    const cursor = yield* fh.seek(FileSystem.Size(0), "current")
-    expect(cursor).toBe(FileSystem.Size(6))
+    const cursor = yield* fh.seek(0n, "current")
+    expect(cursor).toBe(6n)
   }).pipe(Effect.provide(TestLayerEmpty)),
 )

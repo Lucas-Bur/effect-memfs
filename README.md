@@ -13,6 +13,8 @@ Ideal for testing, mocking, and scenarios where you need a filesystem but don't 
 npm install @lucas-bur/effect-memfs effect
 ```
 
+Requires Effect 4.2.1 or later within v4.
+
 ## Usage
 
 ```ts

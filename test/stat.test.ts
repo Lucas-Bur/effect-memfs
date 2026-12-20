@@ -1,5 +1,5 @@
 ﻿import { it } from "@effect/vitest"
-import { Effect, FileSystem, Option } from "effect"
+import { Effect, FileSystem } from "effect"
 
 import { layer } from "../src/index.js"
 import { expectError } from "./helpers.js"
@@ -15,8 +15,8 @@ it.effect("stats a file", () =>
     const fs = yield* FileSystem.FileSystem
     const info = yield* fs.stat("/file.txt")
     expect(info.type).toBe("File")
-    expect(info.size).toBe(FileSystem.Size(13))
-    expect(dev(info.dev)).toBe(0)
+    expect(info.size).toBe(13n)
+    expect(info.dev).toBe(0n)
   }).pipe(Effect.provide(TestLayer)),
 )
 
@@ -33,7 +33,7 @@ it.effect("stats empty file", () =>
     const fs = yield* FileSystem.FileSystem
     const info = yield* fs.stat("/empty.txt")
     expect(info.type).toBe("File")
-    expect(info.size).toBe(FileSystem.Size(0))
+    expect(info.size).toBe(0n)
   }).pipe(Effect.provide(TestLayer)),
 )
 
@@ -52,5 +52,11 @@ it.effect("stat root directory returns Directory", () =>
   }).pipe(Effect.provide(TestLayer)),
 )
 
-const dev = (v: number | Option.Option<number>): number =>
-  Option.isOption(v) ? Option.getOrElse(v, () => 0) : v
+it.effect("lstat reports a dangling symlink without following it", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.symlink("/missing", "/link")
+    expect((yield* fs.lstat("/link")).type).toBe("SymbolicLink")
+    yield* expectError(fs.stat("/link"), "NotFound")
+  }).pipe(Effect.provide(TestLayer)),
+)

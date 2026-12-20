@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option } from "effect"
+import { ByteSize, Effect, type FileSystem, Option } from "effect"
 import type { Volume } from "memfs"
 
 import { fromPromise } from "../helpers/promise.js"
@@ -6,8 +6,19 @@ import type { ResolvePath } from "../helpers/volume.js"
 
 type MemfsStats = Awaited<ReturnType<Volume["promises"]["stat"]>>
 
-const makeInfo = (stat: MemfsStats): FileSystem.File.Info => ({
-  type: stat.isFile()
+export const fileType = (
+  stat: Pick<
+    MemfsStats,
+    | "isFile"
+    | "isDirectory"
+    | "isSymbolicLink"
+    | "isBlockDevice"
+    | "isCharacterDevice"
+    | "isFIFO"
+    | "isSocket"
+  >,
+): FileSystem.File.Type =>
+  stat.isFile()
     ? "File"
     : stat.isDirectory()
       ? "Directory"
@@ -21,27 +32,32 @@ const makeInfo = (stat: MemfsStats): FileSystem.File.Info => ({
               ? "FIFO"
               : stat.isSocket()
                 ? "Socket"
-                : "Unknown",
+                : "Unknown"
+
+export const makeInfo = (stat: MemfsStats): FileSystem.File.Info => ({
+  type: fileType(stat),
   mtime: Option.fromNullishOr(stat.mtime),
   atime: Option.fromNullishOr(stat.atime),
   birthtime: Option.fromNullishOr(stat.birthtime),
-  dev: Number(stat.dev),
-  rdev: Option.fromNullishOr(Number(stat.rdev)),
-  ino: Option.fromNullishOr(Number(stat.ino)),
+  dev: BigInt(stat.dev),
+  rdev: Option.map(Option.fromNullishOr(stat.rdev), BigInt),
+  ino: Option.map(Option.fromNullishOr(stat.ino), BigInt),
   mode: Number(stat.mode),
-  nlink: Option.fromNullishOr(Number(stat.nlink)),
-  uid: Option.fromNullishOr(Number(stat.uid)),
-  gid: Option.fromNullishOr(Number(stat.gid)),
-  size: FileSystem.Size(stat.size),
-  blksize: Option.fromNullishOr(FileSystem.Size(stat.blksize)),
-  blocks: Option.fromNullishOr(Number(stat.blocks)),
+  nlink: Option.map(Option.fromNullishOr(stat.nlink), BigInt),
+  uid: Option.map(Option.fromNullishOr(stat.uid), Number),
+  gid: Option.map(Option.fromNullishOr(stat.gid), Number),
+  size: ByteSize.bytes(stat.size),
+  blksize: Option.map(Option.fromNullishOr(stat.blksize), ByteSize.bytes),
+  blocks: Option.map(Option.fromNullishOr(stat.blocks), BigInt),
 })
 
-export { makeInfo }
-
-export const stat =
+const statFactory =
+  (method: "stat" | "lstat") =>
   (vol: Volume, resolvePath: ResolvePath): FileSystem.FileSystem["stat"] =>
   (path) =>
-    fromPromise(() => vol.promises.stat(resolvePath(path)), "stat", path).pipe(
-      Effect.map((s) => makeInfo(s)),
+    fromPromise(() => vol.promises[method](resolvePath(path), { bigint: true }), method, path).pipe(
+      Effect.map(makeInfo),
     )
+
+export const stat = statFactory("stat")
+export const lstat = statFactory("lstat")
